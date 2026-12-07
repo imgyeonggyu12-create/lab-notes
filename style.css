@@ -134,6 +134,49 @@ dialog h2{margin-bottom:14px}
 .rv input{margin-top:10px} .rv textarea{min-height:44px}
 @media (max-width:860px){ .rv{grid-template-columns:20px 1fr 1fr} .rv textarea{grid-column:2/-1} #me{display:none} }
 
+.home{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
+.cal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.cal-head h1{font-size:24px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.cal-wd{background:var(--wash);text-align:center;font-size:12px;color:var(--mute);font-weight:600;padding:6px 0}
+button.cal-day{display:flex;flex-direction:column;align-items:stretch;gap:3px;min-height:104px;min-width:0;padding:6px;border:0;border-radius:0;background:#fff;text-align:left;font-weight:400}
+button.cal-day:hover{background:var(--wash)}
+.cal-day .num{align-self:flex-start;font-size:13px;font-weight:600;min-width:24px;height:24px;line-height:24px;text-align:center;border-radius:99px}
+.cal-day.sun .num{color:var(--red)} .cal-day.sat .num{color:var(--blue)}
+.cal-day.out .num,.cal-day.out .chip{opacity:.35}
+.cal-day.today .num{background:var(--blue);color:#fff}
+button.cal-day.sel{box-shadow:inset 0 0 0 2px var(--blue)}
+.chip{display:block;font-size:12px;line-height:1.5;padding:0 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.event{background:var(--blue-soft);color:var(--blue);font-weight:600}
+.chip.task{border:1px solid #c5cddc}
+.chip.done{text-decoration:line-through;color:var(--mute)}
+.more{font-size:11px;color:var(--mute)}
+.cal-key{display:flex;align-items:center;gap:6px;margin-top:8px}
+.cal-key i,.panel .row i{width:10px;height:10px;border-radius:3px;flex:none}
+i.event{background:var(--blue)} i.task{border:1px solid #9aa4b8;margin-left:10px}
+.home-side{display:grid;gap:26px}
+.panel>h2{padding-bottom:8px;border-bottom:2px solid var(--ink);margin-bottom:4px;font-size:16px}
+.panel>p{padding:8px 0}
+.panel .row{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+.panel .todo{grid-template-columns:22px minmax(0,1fr) auto}
+.panel .todo button{display:none}
+.quick{display:grid;grid-template-columns:minmax(0,1fr) 92px auto;gap:6px;margin-top:10px}
+button.up{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:8px 0;font-weight:400}
+.up b{font-variant-numeric:tabular-nums;color:var(--blue)} .up.soon b{color:var(--red)}
+.mate{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--rule);color:var(--ink);text-decoration:none}
+.mate .title{grid-column:1/-1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meter{align-self:center;height:6px;background:var(--rule);border-radius:99px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--blue)}
+@media (max-width:980px){ .home{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:640px){
+  button.cal-day{min-height:56px;padding:3px;flex-direction:row;flex-wrap:wrap;align-content:flex-start}
+  .cal-day .num{margin-right:100%}
+  .cal-day .chip{width:7px;height:7px;padding:0;font-size:0;border-radius:99px}
+  .cal-day .chip.event{background:var(--blue)}
+  .cal-day .chip.task{border-color:#667085}
+  .cal-day .more{display:none}
+}
+
 #print{display:none}
 @page{size:A4;margin:14mm 14mm 16mm}
 @media print{

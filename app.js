@@ -64,7 +64,7 @@ let S = { me: { name: '', admin: false }, members: [], records: [] };
 let snapshot = '';
 let loaded = false;
 let writes = 0;
-const ui = { week: monday(today()), note: '', q: '', who: '', mine: false };
+const ui = { week: monday(today()), note: '', q: '', who: '', mine: false, month: today().slice(0, 7), day: today() };
 const drafts = {}; // 화면을 다시 그려도 입력 중인 글을 보존함
 
 const all = type => S.records.filter(r => r.type === type);
@@ -319,8 +319,89 @@ function weeklyFields(w) {
     .map(([label, v, mark]) => el('div', { class: 'field' }, el('b', null, label), mark ? el('div', { class: 'pre' }, el('mark', null, linkify(v))) : el('div', null, rich(v))));
 }
 
+/* ---------- 홈 (달력 대시보드) ---------- */
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function dayItems(date) {
+  return [
+    ...all('event').filter(e => e.date === date).sort(sortBy('created')).map(e => ({ type: 'event', label: e.title, record: e })),
+    ...all('todo').filter(t => t.due === date).sort(sortBy('created')).map(t => ({ type: t.done ? 'task done' : 'task', label: t.text, record: t }))
+  ];
+}
+
+function calendar() {
+  const first = `${ui.month}-01`;
+  const start = addDays(first, -parse(first).getDay());
+  const d = parse(first);
+  const days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const cells = Math.ceil((d.getDay() + days) / 7) * 7;
+  const move = n => { ui.month = ymd(new Date(d.getFullYear(), d.getMonth() + n, 1)).slice(0, 7); render(); };
+  return el('div', { class: 'cal' },
+    el('div', { class: 'cal-head' }, el('h1', null, `${d.getFullYear()}년 ${d.getMonth() + 1}월`),
+      el('div', { class: 'week' }, el('button', { type: 'button', 'aria-label': '이전 달', onclick: () => move(-1) }, '‹'),
+        btn('오늘', () => { ui.month = today().slice(0, 7); ui.day = today(); render(); }),
+        el('button', { type: 'button', 'aria-label': '다음 달', onclick: () => move(1) }, '›'))),
+    el('div', { class: 'cal-grid' },
+      WEEKDAYS.map(w => el('div', { class: 'cal-wd' }, w)),
+      Array.from({ length: cells }, (_, i) => {
+        const date = addDays(start, i);
+        const items = dayItems(date);
+        const cls = ['cal-day', date.slice(0, 7) !== ui.month && 'out', date === today() && 'today', date === ui.day && 'sel', i % 7 === 0 && 'sun', i % 7 === 6 && 'sat'].filter(Boolean).join(' ');
+        return el('button', { type: 'button', class: cls, 'aria-pressed': String(date === ui.day), 'aria-label': `${md(date)} 일정 ${items.length}건`, onclick: () => { ui.day = date; render(); } },
+          el('span', { class: 'num' }, String(parse(date).getDate())),
+          items.slice(0, 3).map(x => el('span', { class: `chip ${x.type}` }, x.label)),
+          items.length > 3 && el('span', { class: 'more' }, `+${items.length - 3}`));
+      })),
+    el('div', { class: 'cal-key small mute' }, el('i', { class: 'event' }), '일정·마감', el('i', { class: 'task' }), '할 일 기한'));
+}
+
+function dayPanel() {
+  const date = ui.day;
+  const items = dayItems(date);
+  const title = draftField('input', 'cal.title', { placeholder: '일정 이름', maxlength: 120, 'aria-label': '일정 이름' });
+  const who = el('select', { 'aria-label': '대상', 'data-draft': 'cal.who', value: drafts['cal.who'] || '', onchange: e => { drafts['cal.who'] = e.target.value; } },
+    el('option', { value: '' }, '공통'), S.members.map(m => el('option', { value: m }, m)));
+  return el('div', { class: 'panel' },
+    el('h2', null, `${md(date)} (${WEEKDAYS[parse(date).getDay()]})`),
+    items.length ? items.map(x => x.type === 'event'
+      ? el('div', { class: 'row' }, el('i', { class: 'event' }), el('span', null, x.label), el('span', { class: 'small mute' }, x.record.who || '공통'), btn('삭제', () => remove(x.record.id, '일정'), 'link'))
+      : todoRow(x.record))
+      : el('p', { class: 'small mute' }, '등록한 일정 없음.'),
+    el('form', { class: 'quick', onsubmit: async e => {
+      e.preventDefault();
+      if (!title.value.trim()) return;
+      if (await save({ id: uid('event'), type: 'event', title: title.value.trim(), who: who.value, date }, '일정 추가함')) { clearDrafts('cal.'); render(); }
+    } }, title, who, el('button', null, '일정 추가')));
+}
+
 /* ---------- 화면 ---------- */
 const views = {
+  home() {
+    const week = monday(today());
+    const upcoming = all('event').filter(e => daysLeft(e.date) >= 0).sort(sortBy('date')).slice(0, 5);
+    const mine = all('todo').filter(t => !t.done && (t.who === S.me.name || !t.who)).sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999')));
+    return el('div', { class: 'home' },
+      calendar(),
+      el('div', { class: 'home-side' },
+        dayPanel(),
+        el('div', { class: 'panel' }, el('h2', null, '다가오는 일정'),
+          upcoming.length ? upcoming.map(e => el('button', { type: 'button', class: daysLeft(e.date) <= 14 ? 'up soon' : 'up', onclick: () => { ui.day = e.date; ui.month = e.date.slice(0, 7); render(); } },
+            el('b', null, dday(e.date)), el('span', null, e.title), el('span', { class: 'small mute' }, md(e.date))))
+            : el('p', { class: 'small mute' }, '예정된 일정 없음. 달력에서 날짜를 골라 추가함.')),
+        el('div', { class: 'panel' }, el('h2', null, `내 할 일 ${mine.length}건`),
+          mine.length ? mine.slice(0, 5).map(todoRow) : el('p', { class: 'small mute' }, '남은 할 일 없음.'),
+          el('a', { class: 'small', href: '#todos' }, '할 일 전체 보기')),
+        el('div', { class: 'panel' }, el('h2', null, '이번 주 연구실'),
+          S.members.map(name => {
+            const r = all('research').filter(x => x.owner === name).sort((a, b) => b.updated.localeCompare(a.updated))[0];
+            const wrote = !!byId(weeklyId(name, week));
+            return el('a', { class: 'mate', href: '#status' },
+              el('b', null, name), el('span', { class: wrote ? 'small ok' : 'small no' }, wrote ? '주간 기록 완료' : '주간 기록 전'),
+              r ? [el('span', { class: 'small mute title' }, r.title), el('span', { class: 'meter' }, el('i', { style: `width:${Number(r.progress) || 0}%` })), el('span', { class: 'small' }, `${Number(r.progress) || 0}%`)]
+                : el('span', { class: 'small mute title' }, '등록한 연구 없음'));
+          }))));
+  },
+
   status() {
     const week = monday(today());
     const events = all('event').filter(e => daysLeft(e.date) >= 0).sort(sortBy('date')).slice(0, 6);
@@ -666,7 +747,7 @@ let pending = false;
 function render() {
   if (!token || !loaded) return;
   if (composing) { pending = true; return; } // 한글 조합 중에는 다시 그리지 않음
-  const route = location.hash.slice(1) in views ? location.hash.slice(1) : 'status';
+  const route = location.hash.slice(1) in views ? location.hash.slice(1) : 'home';
   const a = document.activeElement;
   const focus = a && a.dataset && a.dataset.draft && { key: a.dataset.draft, start: a.selectionStart, end: a.selectionEnd };
   const y = window.scrollY;
