@@ -322,6 +322,33 @@ function weeklyFields(w) {
 /* ---------- 홈 (달력 대시보드) ---------- */
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
+/* ---------- 일정 (색, 추가·수정·삭제) ---------- */
+const COLORS = { blue: '파랑', red: '빨강', orange: '주황', green: '초록', purple: '보라', gray: '회색' };
+const colorOf = e => Object.prototype.hasOwnProperty.call(COLORS, e.color) ? e.color : 'blue';
+const dot = e => el('i', { class: `dot c-${colorOf(e)}` });
+const swatches = (name, value, onchange) => el('div', { class: 'swatches', role: 'radiogroup', 'aria-label': '색' },
+  Object.entries(COLORS).map(([key, label]) => el('input', { type: 'radio', name, value: key, checked: key === value, class: `c-${key}`, 'aria-label': label, title: label, onchange })));
+
+function eventForm(event, date) {
+  const x = event || { date: date || ui.day, color: 'blue', who: '' };
+  openForm({
+    title: event ? '일정 수정' : '일정 추가',
+    body: [
+      field('일정 이름', el('input', { name: 'title', required: true, maxlength: 120, value: x.title || '' })),
+      el('div', { class: 'row2' }, field('날짜', el('input', { type: 'date', name: 'date', required: true, value: x.date })), field('대상', memberSelect('who', x.who || '', '공통'))),
+      el('div', null, el('div', { class: 'small mute' }, '색'), swatches('color', colorOf(x)))
+    ],
+    onSave: async f => {
+      const title = f.get('title').trim();
+      if (!title) return false;
+      const ok = await save({ ...x, id: x.id || uid('event'), type: 'event', title, date: f.get('date'), who: f.get('who'), color: f.get('color') }, event ? '일정 고침' : '일정 추가함');
+      if (ok) { ui.day = f.get('date'); ui.month = ui.day.slice(0, 7); }
+      return ok;
+    },
+    onDelete: event && (async () => { const ok = await remove(event.id, '일정'); if (ok) render(); return ok; })
+  });
+}
+
 function dayItems(date) {
   return [
     ...all('event').filter(e => e.date === date).sort(sortBy('created')).map(e => ({ type: 'event', label: e.title, record: e })),
@@ -340,19 +367,22 @@ function calendar() {
     el('div', { class: 'cal-head' }, el('h1', null, `${d.getFullYear()}년 ${d.getMonth() + 1}월`),
       el('div', { class: 'week' }, el('button', { type: 'button', 'aria-label': '이전 달', onclick: () => move(-1) }, '‹'),
         btn('오늘', () => { ui.month = today().slice(0, 7); ui.day = today(); render(); }),
-        el('button', { type: 'button', 'aria-label': '다음 달', onclick: () => move(1) }, '›'))),
+        el('button', { type: 'button', 'aria-label': '다음 달', onclick: () => move(1) }, '›'),
+        btn('+ 일정', () => eventForm(), 'primary'))),
     el('div', { class: 'cal-grid' },
       WEEKDAYS.map(w => el('div', { class: 'cal-wd' }, w)),
       Array.from({ length: cells }, (_, i) => {
         const date = addDays(start, i);
         const items = dayItems(date);
         const cls = ['cal-day', date.slice(0, 7) !== ui.month && 'out', date === today() && 'today', date === ui.day && 'sel', i % 7 === 0 && 'sun', i % 7 === 6 && 'sat'].filter(Boolean).join(' ');
-        return el('button', { type: 'button', class: cls, 'aria-pressed': String(date === ui.day), 'aria-label': `${md(date)} 일정 ${items.length}건`, onclick: () => { ui.day = date; render(); } },
-          el('span', { class: 'num' }, String(parse(date).getDate())),
-          items.slice(0, 3).map(x => el('span', { class: `chip ${x.type}` }, x.label)),
+        return el('div', { class: cls, onclick: () => { ui.day = date; render(); } },
+          el('button', { type: 'button', class: 'num', 'aria-pressed': String(date === ui.day), 'aria-label': `${md(date)} 일정 ${items.length}건` }, String(parse(date).getDate())),
+          items.slice(0, 3).map(x => x.type === 'event'
+            ? el('button', { type: 'button', class: `chip event c-${colorOf(x.record)}`, title: `${x.label} (눌러서 수정)`, onclick: e => { e.stopPropagation(); ui.day = date; render(); eventForm(x.record); } }, x.label)
+            : el('span', { class: `chip ${x.type}` }, x.label)),
           items.length > 3 && el('span', { class: 'more' }, `+${items.length - 3}`));
       })),
-    el('div', { class: 'cal-key small mute' }, el('i', { class: 'event' }), '일정·마감', el('i', { class: 'task' }), '할 일 기한'));
+    el('div', { class: 'cal-key small mute' }, el('i', { class: 'dot c-blue' }), '일정 (색은 직접 선택)', el('i', { class: 'task' }), '할 일 기한'));
 }
 
 function dayPanel() {
@@ -364,14 +394,16 @@ function dayPanel() {
   return el('div', { class: 'panel' },
     el('h2', null, `${md(date)} (${WEEKDAYS[parse(date).getDay()]})`),
     items.length ? items.map(x => x.type === 'event'
-      ? el('div', { class: 'row' }, el('i', { class: 'event' }), el('span', null, x.label), el('span', { class: 'small mute' }, x.record.who || '공통'), btn('삭제', () => remove(x.record.id, '일정'), 'link'))
+      ? el('div', { class: 'row' }, dot(x.record), el('span', null, x.label), el('span', { class: 'small mute' }, x.record.who || '공통'),
+        el('span', null, btn('수정', () => eventForm(x.record), 'link'), btn('삭제', async () => { if (await remove(x.record.id, '일정')) render(); }, 'link')))
       : todoRow(x.record))
       : el('p', { class: 'small mute' }, '등록한 일정 없음.'),
     el('form', { class: 'quick', onsubmit: async e => {
       e.preventDefault();
       if (!title.value.trim()) return;
-      if (await save({ id: uid('event'), type: 'event', title: title.value.trim(), who: who.value, date }, '일정 추가함')) { clearDrafts('cal.'); render(); }
-    } }, title, who, el('button', null, '일정 추가')));
+      if (await save({ id: uid('event'), type: 'event', title: title.value.trim(), who: who.value, date, color: drafts['cal.color'] || 'blue' }, '일정 추가함')) { delete drafts['cal.title']; render(); }
+    } }, title, who, el('button', null, '일정 추가'),
+    swatches('cal.color', drafts['cal.color'] || 'blue', e => { drafts['cal.color'] = e.target.value; })));
 }
 
 /* ---------- 화면 ---------- */
@@ -386,7 +418,7 @@ const views = {
         dayPanel(),
         el('div', { class: 'panel' }, el('h2', null, '다가오는 일정'),
           upcoming.length ? upcoming.map(e => el('button', { type: 'button', class: daysLeft(e.date) <= 14 ? 'up soon' : 'up', onclick: () => { ui.day = e.date; ui.month = e.date.slice(0, 7); render(); } },
-            el('b', null, dday(e.date)), el('span', null, e.title), el('span', { class: 'small mute' }, md(e.date))))
+            el('b', null, dday(e.date)), el('span', null, dot(e), ' ', e.title), el('span', { class: 'small mute' }, md(e.date))))
             : el('p', { class: 'small mute' }, '예정된 일정 없음. 달력에서 날짜를 골라 추가함.')),
         el('div', { class: 'panel' }, el('h2', null, `내 할 일 ${mine.length}건`),
           mine.length ? mine.slice(0, 5).map(todoRow) : el('p', { class: 'small mute' }, '남은 할 일 없음.'),
@@ -525,9 +557,11 @@ const views = {
         el('form', { class: 'inline', onsubmit: async e => {
           e.preventDefault();
           if (!title.value.trim() || !date.value) return toast('일정 이름과 날짜를 모두 입력해야 함');
-          if (await save({ id: uid('event'), type: 'event', title: title.value.trim(), who: who.value, date: date.value }, '일정 추가함')) { clearDrafts('ev.'); render(); }
+          if (await save({ id: uid('event'), type: 'event', title: title.value.trim(), who: who.value, date: date.value, color: drafts['ev.color'] || 'blue' }, '일정 추가함')) { clearDrafts('ev.'); render(); }
         } }, title, who, date, el('button', null, '추가')),
-        events.map(ev => el('div', { class: 'todo' }, el('span'), el('span', null, ev.title), el('span', { class: 'small mute' }, `${ev.date} ${ev.who || '공통'} ${dday(ev.date)}`), btn('삭제', () => remove(ev.id, '일정'), 'link'))))
+        swatches('ev.color', drafts['ev.color'] || 'blue', e => { drafts['ev.color'] = e.target.value; }),
+        events.map(ev => el('div', { class: 'todo' }, dot(ev), el('span', null, ev.title), el('span', { class: 'small mute' }, `${ev.date} ${ev.who || '공통'} ${dday(ev.date)}`),
+          el('span', null, btn('수정', () => eventForm(ev), 'link'), btn('삭제', async () => { if (await remove(ev.id, '일정')) render(); }, 'link')))))
     ];
   }
 };
