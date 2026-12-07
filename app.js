@@ -321,6 +321,7 @@ function weeklyFields(w) {
 
 /* ---------- 홈 (달력 대시보드) ---------- */
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const holidayOf = date => (HOLIDAYS[date.slice(0, 4)] || {})[date.slice(5)] || '';
 
 /* ---------- 일정 (색, 추가·수정·삭제) ---------- */
 const COLORS = { blue: '파랑', red: '빨강', orange: '주황', green: '초록', purple: '보라', gray: '회색' };
@@ -374,15 +375,18 @@ function calendar() {
       Array.from({ length: cells }, (_, i) => {
         const date = addDays(start, i);
         const items = dayItems(date);
-        const cls = ['cal-day', date.slice(0, 7) !== ui.month && 'out', date === today() && 'today', date === ui.day && 'sel', i % 7 === 0 && 'sun', i % 7 === 6 && 'sat'].filter(Boolean).join(' ');
+        const holiday = holidayOf(date);
+        const cls = ['cal-day', holiday && 'holiday', date.slice(0, 7) !== ui.month && 'out', date === today() && 'today', date === ui.day && 'sel', i % 7 === 0 && 'sun', i % 7 === 6 && 'sat'].filter(Boolean).join(' ');
         return el('div', { class: cls, onclick: () => { ui.day = date; render(); } },
-          el('button', { type: 'button', class: 'num', 'aria-pressed': String(date === ui.day), 'aria-label': `${md(date)} 일정 ${items.length}건` }, String(parse(date).getDate())),
+          el('button', { type: 'button', class: 'num', 'aria-pressed': String(date === ui.day), 'aria-label': `${md(date)}${holiday && ` ${holiday}`} 일정 ${items.length}건` }, String(parse(date).getDate())),
+          holiday && el('span', { class: 'hname', title: holiday }, holiday),
           items.slice(0, 3).map(x => x.type === 'event'
             ? el('button', { type: 'button', class: `chip event c-${colorOf(x.record)}`, title: `${x.label} (눌러서 수정)`, onclick: e => { e.stopPropagation(); ui.day = date; render(); eventForm(x.record); } }, x.label)
             : el('span', { class: `chip ${x.type}` }, x.label)),
           items.length > 3 && el('span', { class: 'more' }, `+${items.length - 3}`));
       })),
-    el('div', { class: 'cal-key small mute' }, el('i', { class: 'dot c-blue' }), '일정 (색은 직접 선택)', el('i', { class: 'task' }), '할 일 기한'));
+    el('div', { class: 'cal-key small mute' }, el('i', { class: 'dot c-blue' }), '일정 (색은 직접 선택)', el('i', { class: 'task' }), '할 일 기한',
+      d.getFullYear() >= 2028 && el('span', null, d.getFullYear() > 2050 ? '공휴일은 2050년까지만 표시됨' : '2028년 이후 공휴일은 현행 법령 기준 계산값 (선거일·임시공휴일 제외)')));
 }
 
 function dayPanel() {
@@ -393,6 +397,7 @@ function dayPanel() {
     el('option', { value: '' }, '공통'), S.members.map(m => el('option', { value: m }, m)));
   return el('div', { class: 'panel' },
     el('h2', null, `${md(date)} (${WEEKDAYS[parse(date).getDay()]})`),
+    holidayOf(date) && el('p', { class: 'holiday-name' }, holidayOf(date)),
     items.length ? items.map(x => x.type === 'event'
       ? el('div', { class: 'row' }, dot(x.record), el('span', null, x.label), el('span', { class: 'small mute' }, x.record.who || '공통'),
         el('span', null, btn('수정', () => eventForm(x.record), 'link'), btn('삭제', async () => { if (await remove(x.record.id, '일정')) render(); }, 'link')))
