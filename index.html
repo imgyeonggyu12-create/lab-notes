@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>연구노트 | 농촌계획 및 자원공학 실험실</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" hidden>
+  <form id="loginForm">
+    <h1>연구노트</h1>
+    <p>농촌계획 및 자원공학 실험실</p>
+    <label>접속코드<input name="code" type="password" autocomplete="off" required></label>
+    <label>이름<input name="name" autocomplete="username" required maxlength="20"></label>
+    <label>개인 PIN (숫자 4~8자리)<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required pattern="\d{4,8}"></label>
+    <button class="primary">들어가기</button>
+    <p class="hint">처음 들어오면 입력한 PIN이 본인 PIN으로 등록됨.</p>
+    <p class="error" id="loginError" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <a class="brand" href="#status">연구노트</a>
+    <nav id="nav">
+      <a href="#status">연구 현황</a>
+      <a href="#weekly">주간 기록</a>
+      <a href="#meeting">랩미팅</a>
+      <a href="#notes">노트</a>
+      <a href="#todos">할 일·일정</a>
+    </nav>
+    <div class="who"><span id="sync"></span><span id="me"></span><button class="link" id="logout">나가기</button></div>
+  </header>
+  <div id="demo" hidden>체험 모드임. 기록이 이 브라우저에만 저장되며 다른 사람에게 보이지 않음.</div>
+  <main id="main"></main>
+</div>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status"></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
