@@ -49,6 +49,7 @@ function local(action, body) {
     return { ok: true, name: body.name, token: encodeURIComponent(body.name) + '.demo' };
   }
   if (action === 'state') return { ok: true, me: { name: me, admin: true }, members: db.members, records: db.records.filter(r => !r.private || r.owner === me) };
+  if (action === 'saveMany') return { ok: true, records: body.records.map(record => local('save', { record }).record) };
   const i = db.records.findIndex(r => r.id === (body.id || body.record.id));
   if (action === 'remove') { if (i >= 0) db.records.splice(i, 1); keep(); return { ok: true }; }
   const now = new Date().toISOString();
@@ -77,7 +78,7 @@ async function refresh(force) {
   try {
     const j = await call('state');
     if (writes) return;
-    const next = JSON.stringify([j.me, j.members, j.records]);
+    const next = JSON.stringify([j.me, j.members, j.records, j.ai]);
     $('#sync').textContent = API ? `${stamp(new Date().toISOString()).split(' ')[1]} 동기화` : '';
     if (next === snapshot && !force) return;
     snapshot = next;
@@ -368,7 +369,7 @@ const views = {
     const open = all('todo').filter(t => !t.done || t.week === ui.week).sort((a, b) => Number(a.done) - Number(b.done) || sortBy('who')(a, b));
     return [
       el('div', { class: 'head' }, el('h1', null, '랩미팅'), weekNav(),
-        el('div', { class: 'tools' }, btn('회의록 내려받기', exportMeeting), btn('인쇄', () => window.print()))),
+        el('div', { class: 'tools' }, S.me.admin && el('button', { type: 'button', class: 'primary', onclick: meetingImport }, '녹음·전사 정리'), btn('PDF로 저장', pdfDialog), btn('회의록 내려받기', exportMeeting))),
       S.members.map(name => {
         const w = byId(weeklyId(name, ui.week));
         const rs = all('research').filter(r => r.owner === name);
@@ -470,6 +471,193 @@ function exportMeeting() {
   out.push('## 전체 공지·논의', ...memos(''), '', '## 할 일');
   all('todo').filter(t => !t.done || t.week === ui.week).forEach(t => out.push(`- [${t.done ? 'x' : ' '}] ${t.text} (${t.who || '공통'}${t.due ? `, ${t.due}까지` : ''})`));
   download(`랩미팅 ${ui.week}.md`, out.join('\n'));
+}
+
+/* ---------- 랩미팅 PDF (브라우저 인쇄의 'PDF로 저장' 사용) ---------- */
+function pdfDialog() {
+  openForm({
+    title: '랩미팅 자료 PDF',
+    body: [
+      el('label', { class: 'check' }, el('input', { type: 'radio', name: 'kind', value: 'before', checked: true }), '회의 전 자료 (손으로 적을 메모 칸 포함)'),
+      el('label', { class: 'check' }, el('input', { type: 'radio', name: 'kind', value: 'after' }), '회의 후 회의록 (남긴 메모 포함)'),
+      el('p', { class: 'small mute' }, '저장을 누르면 인쇄 창이 열림. 대상(프린터)을 PDF로 저장으로 선택하면 파일이 만들어짐.')
+    ],
+    onSave: f => { const after = f.get('kind') === 'after'; setTimeout(() => printMeeting(after), 100); return true; }
+  });
+}
+
+function buildPrint(after) {
+  const week = ui.week;
+  const memos = about => all('memo').filter(m => m.week === week && m.about === about).sort(sortBy('created'));
+  const todos = name => all('todo').filter(t => (t.who || '') === name && (!t.done || t.week === week || (t.doneAt && t.doneAt >= addDays(week, -7) && t.doneAt <= addDays(week, 6))));
+  const todoList = list => list.length > 0 && el('ul', { class: 'p-todos' }, list.map(t => el('li', null, `${t.done ? '☑' : '☐'} ${t.text}${t.due ? ` (${md(t.due)}까지)` : ''}`)));
+  const block = (label, node) => node && el('div', { class: 'p-block' }, el('b', null, label), el('div', null, node));
+  const memoArea = about => after
+    ? block('회의 메모', memos(about).length > 0 && el('ul', null, memos(about).map(m => el('li', { class: 'pre' }, m.text))))
+    : el('div', { class: 'p-lines' }, el('b', null, '메모'), el('i'), el('i'), el('i'), el('i'));
+  const research = all('research').sort(sortBy('owner'));
+  const events = all('event').filter(e => e.date >= week).sort(sortBy('date')).slice(0, 8);
+  $('#print').replaceChildren(...[
+    el('div', { class: 'p-head' }, el('h1', null, after ? '랩미팅 회의록' : '랩미팅 자료'),
+      el('div', null, '농촌계획 및 자원공학 실험실', el('br'), `${week.slice(0, 4)}년 ${weekLabel(week)}`)),
+    research.length > 0 && el('table', null,
+      el('thead', null, el('tr', null, ['연구자', '연구', '단계', '진척'].map(h => el('th', null, h)))),
+      el('tbody', null, research.map(r => el('tr', null, el('td', null, r.owner), el('td', null, r.title), el('td', null, STAGES[r.stage]), el('td', null, `${Number(r.progress) || 0}%`))))),
+    events.length > 0 && el('p', { class: 'p-events' }, el('b', null, '주요 일정 '), events.map(e => `${md(e.date)} ${e.title}`).join(', ')),
+    ...S.members.map(name => {
+      const w = byId(weeklyId(name, week)) || {};
+      const blockers = research.filter(r => r.owner === name && r.blocker).map(r => r.blocker).join('\n');
+      return el('section', null, el('h2', null, name),
+        block('한 일', w.done && rich(w.done)), block('다음 할 일', w.next && rich(w.next)),
+        block('막힌 점·질문', (w.issue || blockers) && el('div', { class: 'pre' }, [w.issue, blockers].filter(Boolean).join('\n'))),
+        !w.done && !w.next && !w.issue && el('p', null, '이 주 기록 없음.'),
+        block('할 일', todoList(todos(name))), memoArea(name));
+    }),
+    el('section', null, el('h2', null, '전체 공지·논의'), block('공통 할 일', todoList(todos(''))), memoArea(''))
+  ].filter(Boolean));
+}
+
+function printMeeting(after) {
+  buildPrint(after);
+  const title = document.title;
+  document.title = `랩미팅_${ui.week}_${after ? '회의록' : '자료'}`; // PDF 기본 파일명
+  window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
+  window.print();
+}
+
+/* ---------- 녹음·전사 자동 분배 ---------- */
+const AUDIO = { m4a: 'audio/m4a', mp3: 'audio/mp3', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' };
+
+function toBase64(blob) {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1));
+    r.onerror = () => fail(new Error('파일을 읽지 못함'));
+    r.readAsDataURL(blob);
+  });
+}
+
+async function uploadAudio(file, mime, progress) {
+  const { uploadId, chunk } = await call('uploadStart', { size: file.size, mime });
+  for (let offset = 0; offset < file.size; offset += chunk) {
+    progress(`녹음 올리는 중 ${Math.round(offset / file.size * 100)}%`);
+    await call('uploadChunk', { uploadId, offset, data: await toBase64(file.slice(offset, offset + chunk)), last: offset + chunk >= file.size });
+  }
+  return uploadId;
+}
+
+function manualPrompt(text) {
+  const people = S.members.map(n => `- ${n} (연구 ${all('research').filter(r => r.owner === n).map(r => r.title).join(', ') || '미등록'})`).join('\n');
+  return `다음 랩미팅 전사문을 연구자별로 나눠 정리해 줘. 실제로 말한 내용만 쓰고, 누구 얘기인지 불확실하면 unassigned에 넣어. 메모는 개조식(~함, ~임)으로.\n회의 주 ${ui.week}\n연구자 목록\n${people}\n\n아래 JSON 형식으로만 답해.\n{"people":[{"name":"","memos":[""],"todos":[{"text":"","due":"YYYY-MM-DD 또는 빈칸"}]}],"common":[""],"unassigned":[""]}\n\n전사문\n${text}`;
+}
+
+/* AI 결과를 검토용 항목 목록으로 바꿈. 형식이 어긋난 값은 버림 */
+function toItems(result) {
+  const items = [];
+  const str = v => typeof v === 'string' ? v.trim() : '';
+  const list = v => Array.isArray(v) ? v : [];
+  for (const p of list(result && result.people)) {
+    const known = S.members.includes(p.name);
+    list(p.memos).map(str).filter(Boolean).forEach(text => items.push({ who: known ? p.name : '?', kind: 'memo', text }));
+    list(p.todos).forEach(t => str(t && t.text) && items.push({ who: known ? p.name : '?', kind: 'todo', text: str(t.text), due: /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '' }));
+  }
+  list(result && result.common).map(str).filter(Boolean).forEach(text => items.push({ who: '', kind: 'memo', text }));
+  list(result && result.unassigned).map(str).filter(Boolean).forEach(text => items.push({ who: '?', kind: 'memo', text }));
+  return items;
+}
+
+function meetingImport() {
+  const d = $('#dialog');
+  const week = ui.week;
+  const status = el('p', { class: 'small', role: 'status' });
+  const file = el('input', { type: 'file', accept: S.ai ? '.m4a,.mp3,.wav,.aac,.ogg,.flac,.txt,.md' : '.txt,.md' });
+  const text = el('textarea', { rows: 8, maxlength: 200000, placeholder: '전사문을 붙여넣어도 됨' });
+  const answer = el('textarea', { rows: 6, placeholder: 'AI가 답한 JSON을 여기에 붙여넣음' });
+  let picked = null;
+  file.addEventListener('change', async () => {
+    const f = file.files[0];
+    picked = null;
+    if (!f) return;
+    const ext = f.name.split('.').pop().toLowerCase();
+    if (ext === 'txt' || ext === 'md') text.value = await f.text();
+    else if (AUDIO[ext] && S.ai) picked = { file: f, mime: AUDIO[ext] };
+    else status.textContent = '지원하지 않는 파일 형식임.';
+  });
+  const run = el('button', { type: 'button', class: 'primary', onclick: async () => {
+    if (!picked && !text.value.trim()) { status.textContent = '녹음파일을 고르거나 전사문을 넣어야 함.'; return; }
+    run.disabled = true;
+    try {
+      const body = { week };
+      if (picked) body.uploadId = await uploadAudio(picked.file, picked.mime, m => { status.textContent = m; });
+      else body.text = text.value;
+      status.textContent = 'AI가 정리하는 중. 녹음이 길면 몇 분 걸릴 수 있음.';
+      const { result } = await call('analyze', body);
+      review(toItems(result), week);
+    } catch (e) { status.textContent = `정리 실패. ${e.message}`; }
+    run.disabled = false;
+  } }, '정리하기');
+  const manual = [
+    el('p', { class: 'small mute' }, '자동 분배용 AI 키가 아직 없음. 아래 순서로 Claude 등 AI 대화창을 이용하면 같은 결과를 낼 수 있음. 녹음파일은 먼저 전사(클로바노트 등)해야 함.'),
+    btn('1. 전사문이 담긴 지시문 복사', async () => {
+      if (!text.value.trim()) { status.textContent = '전사문을 먼저 넣어야 함.'; return; }
+      try { await navigator.clipboard.writeText(manualPrompt(text.value)); status.textContent = '복사함. AI 대화창에 붙여넣으면 됨.'; }
+      catch (e) { status.textContent = '복사하지 못함. 브라우저의 클립보드 권한을 확인해야 함.'; }
+    }),
+    field('2. AI 답변', answer),
+    el('button', { type: 'button', class: 'primary', onclick: () => {
+      try {
+        const s = answer.value;
+        review(toItems(JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1))), week);
+      } catch (e) { status.textContent = '답변에서 JSON을 읽지 못함. 답변 전체를 붙여넣어야 함.'; }
+    } }, '3. 나눠 보기')
+  ];
+  d.className = 'wide';
+  d.replaceChildren(el('h2', null, `녹음·전사 정리 (${weekLabel(week)})`), el('div', { class: 'form' },
+    field(S.ai ? '녹음파일 또는 전사 파일 (녹음 200MB까지)' : '전사 파일 (.txt)', file), field('전사문', text),
+    S.ai ? [el('p', { class: 'small mute' }, '녹음·전사 내용은 Google Gemini로 전송됨. 무료 등급은 Google이 내용을 제품 개선에 쓸 수 있으므로 민감한 회의는 올리지 말 것.'), run] : manual,
+    status, btn('닫기', () => d.close())));
+  d.showModal();
+}
+
+function review(items, week) {
+  const d = $('#dialog');
+  if (!items.length) { toast('나눌 내용을 찾지 못함'); return; }
+  const rows = items.map(item => {
+    const use = el('input', { type: 'checkbox', checked: item.who !== '?', 'aria-label': '저장' });
+    const who = el('select', { 'aria-label': '연구자', value: item.who, onchange: () => { use.checked = who.value !== '?'; } },
+      el('option', { value: '?' }, '미지정'), el('option', { value: '' }, '전체'), S.members.map(m => el('option', { value: m }, m)));
+    const kind = el('select', { 'aria-label': '구분', value: item.kind }, el('option', { value: 'memo' }, '메모'), el('option', { value: 'todo' }, '할 일'));
+    const text = el('textarea', { rows: 2, maxlength: 3000, value: item.text, 'aria-label': '내용' });
+    return { item, use, who, kind, text, node: el('div', { class: 'rv' }, use, who, kind, text) };
+  });
+  const save = el('button', { type: 'button', class: 'primary', onclick: async () => {
+    const records = rows.filter(r => r.use.checked && r.who.value !== '?' && r.text.value.trim()).map(r => r.kind.value === 'memo'
+      ? { id: uid('memo'), type: 'memo', week, about: r.who.value, text: r.text.value.trim() }
+      : { id: uid('todo'), type: 'todo', week, who: r.who.value, text: r.text.value.trim().slice(0, 300), due: r.item.due || '', done: false });
+    if (!records.length) { toast('저장할 항목을 선택해야 함'); return; }
+    save.disabled = true;
+    if (await saveMany(records)) { d.close(); render(); } else save.disabled = false;
+  } }, '선택 항목 저장');
+  d.className = 'wide';
+  d.replaceChildren(el('h2', null, '분배 결과 확인'),
+    el('p', { class: 'small mute' }, 'AI가 잘못 듣거나 잘못 나눌 수 있음. 내용과 담당자를 확인한 뒤 저장해야 함. 미지정 항목은 담당자를 골라야 저장됨.'),
+    el('div', { class: 'rvs' }, rows.map(r => r.node)), el('div', { class: 'actions' }, save, btn('닫기', () => d.close())));
+}
+
+async function saveMany(records) {
+  for (let i = 0; i < records.length; i += 100) {
+    writes++;
+    try {
+      const j = await call('saveMany', { records: records.slice(i, i + 100) });
+      S.records.push(...j.records);
+      snapshot = '';
+    } catch (e) {
+      if (!/알 수 없는 요청/.test(e.message)) { toast(`저장 실패. ${e.message}`); return false; }
+      for (const r of records.slice(i, i + 100)) if (!await save(r)) return false; // 서버가 이전 버전인 경우
+    } finally { writes--; }
+  }
+  toast(`${records.length}건 나눠 저장함`);
+  return true;
 }
 
 /* ---------- 실행 ---------- */

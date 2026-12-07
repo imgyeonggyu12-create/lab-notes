@@ -128,8 +128,26 @@ dialog h2{margin-bottom:14px}
   .inline{grid-template-columns:1fr 1fr} .inline input:first-child{grid-column:1/-1}
   .list{max-height:300px}
 }
+.who a{color:var(--mute);text-decoration:none;font-weight:550} .who a:hover{color:var(--blue)}
+.rvs{max-height:55vh;overflow:auto;margin:12px 0}
+.rv{display:grid;grid-template-columns:20px 110px 90px minmax(0,1fr);gap:8px;align-items:start;padding:8px 0;border-bottom:1px solid var(--rule)}
+.rv input{margin-top:10px} .rv textarea{min-height:44px}
+@media (max-width:860px){ .rv{grid-template-columns:20px 1fr 1fr} .rv textarea{grid-column:2/-1} #me{display:none} }
+
+#print{display:none}
+@page{size:A4;margin:14mm 14mm 16mm}
 @media print{
-  header,#demo,.tools,.add,button{display:none!important}
-  main{padding:0;max-width:none}
-  .meet{grid-template-columns:minmax(0,1fr) 240px;break-inside:avoid}
+  body{font-size:10.5pt;line-height:1.5}
+  #app,#login,#dialog,#toast{display:none!important}
+  #print{display:block}
+  #print h1{font-size:18pt} #print h2{font-size:12.5pt;border-bottom:1px solid #333;padding-bottom:2pt;margin-bottom:5pt;break-after:avoid}
+  .p-head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #161d2b;padding-bottom:6pt;margin-bottom:10pt;text-align:right}
+  #print table{width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:8pt}
+  #print th,#print td{border:1px solid #bbb;padding:3pt 5pt;text-align:left}
+  #print th{background:#eef1f7;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print section{margin-top:12pt}
+  .p-block{display:grid;grid-template-columns:70pt minmax(0,1fr);gap:6pt;margin-bottom:4pt}
+  .p-block h3{font-size:10.5pt;margin:0}
+  .p-todos{list-style:none;padding:0;margin:0}
+  .p-lines{break-inside:avoid;margin-top:4pt} .p-lines i{display:block;height:20pt;border-bottom:1px dotted #999}
 }
