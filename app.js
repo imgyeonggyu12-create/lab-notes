@@ -64,13 +64,15 @@ let S = { me: { name: '', admin: false }, members: [], records: [] };
 let snapshot = '';
 let loaded = false;
 let writes = 0;
-const ui = { week: monday(today()), note: '', q: '', who: '', mine: false, month: today().slice(0, 7), day: today() };
+const ui = { project: '', person: '', week: monday(today()), note: '', q: '', who: '', mine: false, month: today().slice(0, 7), day: today() };
 const drafts = {}; // 화면을 다시 그려도 입력 중인 글을 보존함
 
 const all = type => S.records.filter(r => r.type === type);
 const byId = id => S.records.find(r => r.id === id);
 const canEdit = r => r.owner === S.me.name || (S.me.admin && !r.private);
 const weeklyId = (name, week) => `weekly:${encodeURIComponent(name).slice(0, 90)}:${week}`;
+const people = () => [...new Set([...S.members, ...all('project').flatMap(p => [p.lead, ...(p.members || [])]), ...all('log').flatMap(l => l.people || []), ...all('todo').map(t => t.who)])].filter(Boolean);
+const projectName = id => (byId(id) || {}).alias || '';
 const sortBy = key => (a, b) => String(a[key] || '').localeCompare(String(b[key] || ''));
 
 async function refresh(force) {
@@ -189,7 +191,7 @@ function openForm({ title, body, onSave, onDelete, wide }) {
   d.showModal();
 }
 const field = (label, control) => el('label', null, label, control);
-const memberSelect = (name, value, blank) => el('select', { name, value }, blank && el('option', { value: '' }, blank), S.members.map(m => el('option', { value: m }, m)));
+const memberSelect = (name, value, blank) => el('select', { name, value }, blank && el('option', { value: '' }, blank), people().map(m => el('option', { value: m }, m)));
 
 function researchForm(r) {
   const x = r || { stage: 0, progress: 0 };
@@ -272,7 +274,7 @@ function todoRow(t) {
       await save({ ...t, done: e.target.checked, doneAt: e.target.checked ? today() : '' }, e.target.checked ? '완료 처리함' : '다시 열었음');
       render();
     } }),
-    el('span', { class: 't' }, linkify(t.text)),
+    el('span', { class: 't' }, projectName(t.project) && el('span', { class: 'tag' }, projectName(t.project)), linkify(t.text)),
     el('span', { class: late ? 'small late' : 'small mute' }, [t.who || '공통', t.due && ` ${md(t.due)}까지`].filter(Boolean).join('')),
     btn('삭제', () => remove(t.id, '할 일'), 'link'));
 }
@@ -280,7 +282,7 @@ function todoRow(t) {
 function todoAdder(prefix) {
   const text = draftField('input', `${prefix}text`, { placeholder: '할 일 입력', maxlength: 300, 'aria-label': '할 일' });
   const who = el('select', { 'aria-label': '담당자', 'data-draft': `${prefix}who`, value: drafts[`${prefix}who`] || '', onchange: e => { drafts[`${prefix}who`] = e.target.value; } },
-    el('option', { value: '' }, '공통'), S.members.map(m => el('option', { value: m }, m)));
+    el('option', { value: '' }, '공통'), people().map(m => el('option', { value: m }, m)));
   const due = draftField('input', `${prefix}due`, { type: 'date', 'aria-label': '기한' });
   return el('form', { class: 'inline', onsubmit: async e => {
     e.preventDefault();
@@ -411,8 +413,140 @@ function dayPanel() {
     swatches('cal.color', drafts['cal.color'] || 'blue', e => { drafts['cal.color'] = e.target.value; })));
 }
 
+/* ---------- 과제·사람 ---------- */
+const STATES = ['진행', '제안', '완료', '중단'];
+const lastLog = id => all('log').reduce((m, l) => l.project === id && l.date > m ? l.date : m, '');
+const projects = () => all('project').sort((a, b) => STATES.indexOf(a.status) - STATES.indexOf(b.status) || lastLog(b.id).localeCompare(lastLog(a.id)) || a.alias.localeCompare(b.alias));
+const logsOf = test => all('log').filter(test).sort((a, b) => b.date.localeCompare(a.date) || String(b.created).localeCompare(String(a.created)));
+const openTodos = test => all('todo').filter(t => !t.done && test(t)).sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999')));
+const goPerson = name => btn(name, () => { ui.person = name; location.hash = '#people'; render(); }, 'chipbtn');
+const goProject = id => projectName(id) && btn(projectName(id), () => { ui.project = id; location.hash = '#projects'; render(); }, 'chipbtn');
+
+function timeline(list, tags) {
+  if (!list.length) return el('p', { class: 'small mute' }, '기록 없음.');
+  const months = [...new Set(list.map(l => l.date.slice(0, 7)))];
+  return months.map((month, i) => el('details', { open: i < 2, class: 'month' },
+    el('summary', null, `${month.slice(0, 4)}년 ${Number(month.slice(5))}월 (${list.filter(l => l.date.startsWith(month)).length}건)`),
+    list.filter(l => l.date.startsWith(month)).map(l => el('div', { class: 'logrow' },
+      el('span', { class: 'small mute' }, md(l.date)),
+      el('div', null, el('div', { class: 'pre' }, linkify(l.text)),
+        el('div', { class: 'chips' }, tags === 'people' ? (l.people || []).map(goPerson) : goProject(l.project))),
+      el('span', null, canEdit(l) && btn('삭제', () => remove(l.id, '기록'), 'link'))))));
+}
+
+function projectForm(p) {
+  openForm({
+    title: '과제 수정',
+    body: [
+      field('과제 이름', el('input', { name: 'title', required: true, maxlength: 150, value: p.title })),
+      el('div', { class: 'row2' }, field('발주처', el('input', { name: 'client', value: p.client, maxlength: 80 })), field('기간', el('input', { name: 'period', value: p.period, maxlength: 80 }))),
+      el('div', { class: 'row2' }, field('책임', el('input', { name: 'lead', value: p.lead, maxlength: 20 })), field('상태', el('select', { name: 'status', value: p.status }, STATES.map(s => el('option', null, s))))),
+      field('참여 (쉼표 구분)', el('input', { name: 'members', value: (p.members || []).join(', '), maxlength: 300 })),
+      field('개요', el('textarea', { name: 'summary', rows: 4, maxlength: 3000, value: p.summary }))
+    ],
+    onSave: f => save({ ...p, title: f.get('title').trim(), client: f.get('client'), period: f.get('period'), lead: f.get('lead').trim(), status: f.get('status'), members: f.get('members').split(',').map(s => s.trim()).filter(Boolean), summary: f.get('summary') }),
+    onDelete: () => remove(p.id, '과제')
+  });
+}
+
+/* 빠른 입력. 한 줄이 기록 하나. 붙여넣기, 파일 열기, AI 지시문 복사 */
+function quickDialog(prefill = '') {
+  const d = $('#dialog');
+  const today_ = today();
+  const text = el('textarea', { rows: 9, value: drafts.quick || prefill, 'aria-label': '빠른 입력', placeholder: '12/14 #종합대책 @경규 @진성 최종보고회 수정사항 정리\n#종합대책 @경규 할일: 거버넌스 보완 ~12/20' });
+  const preview = el('div', { class: 'rvs' });
+  const status = el('p', { class: 'small mute', role: 'status' });
+  const saveBtn = el('button', { type: 'button', class: 'primary' }, '저장');
+  let ready = [];
+  const paint = () => {
+    drafts.quick = text.value;
+    const { items } = Quick.parse(text.value, { today: today_, projects: all('project'), people: people() });
+    const seen = new Set();
+    ready = [];
+    const rows = items.map(item => {
+      const r = item.record;
+      const old = r && byId(r.id);
+      const same = r && (seen.has(r.id) || (old && (r.type !== 'project' || ['title', 'alias', 'client', 'period', 'lead', 'members', 'status', 'summary'].every(k => String(old[k]) === String(r[k])))));
+      if (r) seen.add(r.id);
+      if (item.ok && !same) ready.push(r.type === 'project' && old ? { ...old, ...r } : r);
+      const info = !r ? '' : r.type === 'project' ? `과제 ${r.title}` : [r.type === 'todo' ? '할 일' : '기록', md(r.date),
+        projectName(r.project) || (items.find(i => i.record && i.record.id === r.project) || { record: {} }).record.alias || '과제 없음',
+        r.type === 'todo' ? r.who || '공통' : r.people.join(', '), r.due && `~${md(r.due)}`].filter(Boolean).join(' | ');
+      return el('div', { class: item.ok && !same ? 'qp' : 'qp off' },
+        el('span', { class: 'small mute' }, [info, same && '이미 있어 건너뜀', ...item.notes].filter(Boolean).join(' · ')),
+        el('div', null, r ? (r.type === 'project' ? r.summary : r.text) : item.line));
+    });
+    preview.replaceChildren(...rows);
+    saveBtn.textContent = `${ready.length}건 저장`;
+    saveBtn.disabled = !ready.length;
+  };
+  saveBtn.addEventListener('click', async () => {
+    saveBtn.disabled = true;
+    if (await saveMany(ready)) { delete drafts.quick; d.close(); render(); } else saveBtn.disabled = false;
+  });
+  text.addEventListener('input', paint);
+  const file = el('input', { type: 'file', accept: '.txt,.md', onchange: async e => { const f = e.target.files[0]; if (f) { text.value = await f.text(); paint(); } } });
+  const prompt = () => `아래 대화·회의 내용을 연구실 기록 형식으로 바꿔 줘. 실제로 나온 내용만 쓰고, 한 줄에 하나씩, 설명 없이 줄만 출력해.
+형식. YYYY-MM-DD #과제약칭 @이름 내용 (할 일은 내용 앞에 "할일:", 기한은 끝에 ~M/D)
+비밀번호, 연락처, 생년월일, 연구자번호, 공유 링크, 개인 사정은 빼.
+문장은 개조식(~함, ~임).
+과제 약칭. ${projects().map(p => `${p.alias}(${p.title})`).join(', ')}
+이름. ${people().join(', ')}
+새 과제는 먼저 "과제: 이름 | 약칭 | 발주처 | 기간 | 책임 | 참여(쉼표) | 상태 | 개요" 한 줄로 씀.
+
+내용
+`;
+  d.className = 'wide';
+  d.replaceChildren(el('h2', null, '빠른 입력'), el('div', { class: 'form' },
+    el('p', { class: 'small mute' }, '한 줄이 기록 하나임. 날짜(생략하면 오늘), #과제, @이름을 앞에 쓰고 내용을 적음. "할일:" 또는 "~기한"이 있으면 할 일이 됨.'),
+    text,
+    el('div', { class: 'actions' }, btn('AI 지시문 복사', async () => {
+      try { await navigator.clipboard.writeText(prompt()); status.textContent = '복사함. AI 대화창에 붙여넣고 뒤에 단톡·회의 내용을 붙이면 됨. 답변을 위 칸에 넣음.'; }
+      catch (e) { status.textContent = '복사하지 못함. 브라우저의 클립보드 권한을 확인해야 함.'; }
+    }), field('파일 열기 (.txt)', file)),
+    status, preview, el('div', { class: 'actions' }, saveBtn, btn('닫기', () => d.close()))));
+  d.showModal();
+  paint();
+}
+const quickButton = prefill => el('button', { type: 'button', class: 'primary', onclick: () => quickDialog(prefill) }, '빠른 입력');
+
 /* ---------- 화면 ---------- */
 const views = {
+  projects() {
+    const list = projects();
+    const sel = list.find(p => p.id === ui.project) || list[0];
+    const head = el('div', { class: 'head' }, el('h1', null, '과제'), el('div', { class: 'tools' }, quickButton(sel && !drafts.quick ? `#${sel.alias} ` : '')));
+    if (!sel) return [head, empty('등록한 과제 없음. 빠른 입력에서 "과제:" 줄로 추가하거나 정리 파일을 열어 저장함.')];
+    const todos = openTodos(t => t.project === sel.id);
+    const logs = logsOf(l => l.project === sel.id);
+    return [head, el('div', { class: 'notes' },
+      el('div', { class: 'list' }, list.map(p => el('button', { type: 'button', 'aria-current': p === sel ? 'true' : undefined, onclick: () => { ui.project = p.id; render(); } },
+        el('b', null, p.alias), el('span', { class: 'small mute' }, `${p.status} · ${p.client || '-'} · 기록 ${all('log').filter(l => l.project === p.id).length}건`)))),
+      el('article', null,
+        el('div', { class: 'rtitle' }, el('h2', null, sel.title), canEdit(sel) && btn('수정', () => projectForm(sel), 'link')),
+        el('div', { class: 'small mute' }, [sel.status, sel.client, sel.period, sel.lead && `책임 ${sel.lead}`].filter(Boolean).join(' | ')),
+        el('div', { class: 'chips' }, [...new Set([sel.lead, ...(sel.members || [])])].filter(Boolean).map(goPerson)),
+        sel.summary && el('p', { class: 'summary pre' }, sel.summary),
+        todos.length > 0 && el('div', { class: 'section' }, el('h3', null, `남은 할 일 ${todos.length}건`), todos.map(todoRow)),
+        el('div', { class: 'section' }, el('h3', null, '진행 기록'), timeline(logs, 'people'))))];
+  },
+
+  people() {
+    const names = people();
+    const sel = names.includes(ui.person) ? ui.person : S.me.name;
+    const head = el('div', { class: 'head' }, el('h1', null, '사람'), el('div', { class: 'tools' }, quickButton(sel && !drafts.quick ? `@${sel} ` : '')));
+    const mine = projects().filter(p => p.lead === sel || (p.members || []).includes(sel));
+    const todos = openTodos(t => t.who === sel);
+    const research = all('research').filter(r => r.owner === sel);
+    return [head,
+      el('div', { class: 'roster' }, names.map(n => el('button', { type: 'button', 'aria-pressed': String(n === sel), onclick: () => { ui.person = n; render(); } }, n))),
+      el('h2', null, sel),
+      el('div', { class: 'chips' }, mine.map(p => goProject(p.id))),
+      research.length > 0 && el('div', { class: 'section' }, el('h3', null, '개인 연구'), research.map(r => researchBlock(r, true))),
+      el('div', { class: 'section' }, el('h3', null, `남은 할 일 ${todos.length}건`), todos.length ? todos.map(todoRow) : el('p', { class: 'small mute' }, '남은 할 일 없음.')),
+      el('div', { class: 'section' }, el('h3', null, '활동 기록'), timeline(logsOf(l => (l.people || []).includes(sel)), 'project'))];
+  },
+
   home() {
     const week = monday(today());
     const upcoming = all('event').filter(e => daysLeft(e.date) >= 0).sort(sortBy('date')).slice(0, 5);
@@ -772,7 +906,7 @@ async function saveMany(records) {
       S.records.push(...j.records);
       snapshot = '';
     } catch (e) {
-      if (!/알 수 없는 요청/.test(e.message)) { toast(`저장 실패. ${e.message}`); return false; }
+      if (!/알 수 없는 요청/.test(e.message) || records.some(r => r.type === 'log' || r.type === 'project')) { toast(`저장 실패. ${e.message}`); return false; }
       for (const r of records.slice(i, i + 100)) if (!await save(r)) return false; // 서버가 이전 버전인 경우
     } finally { writes--; }
   }

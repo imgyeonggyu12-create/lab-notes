@@ -6,20 +6,31 @@
  * 접속코드는 시트의 '설정' 탭에서 확인·변경함. 코드에는 비밀값을 적지 않음.
  * 녹음·전사 자동 분배를 쓰려면 프로젝트 설정 > 스크립트 속성에 GEMINI_API_KEY 를 추가함.
  */
-var TYPES = ['research', 'weekly', 'note', 'comment', 'memo', 'todo', 'event'];
-var OWNER_ONLY = { research: 1, weekly: 1, note: 1, comment: 1, memo: 1 }; // 작성자·관리자만 수정
+var TYPES = ['research', 'weekly', 'note', 'comment', 'memo', 'todo', 'event', 'project', 'log'];
+var OWNER_ONLY = { research: 1, weekly: 1, note: 1, comment: 1, memo: 1, log: 1 }; // 작성자·관리자만 수정
 var MAX_JSON = 40000;
 
 function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var cfg = sheet_(ss, '설정', ['항목', '값']);
   if (cfg.getLastRow() < 2) {
-    cfg.appendRow(['접속코드', Utilities.getUuid().replace(/-/g, '').slice(0, 8)]);
+    cfg.appendRow(['접속코드', randomCode_()]);
   }
   sheet_(ss, '구성원', ['이름', 'PIN해시', '관리자(Y)', '가입일시']);
   sheet_(ss, '기록', ['id', 'type', 'owner', 'updated', 'deleted', 'json']);
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
+}
+
+function randomCode_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 12); }
+
+/* 편집기에서 직접 실행. 새 접속코드는 시트 '설정' 탭에만 적힘. 실행하면 모두 다시 로그인해야 함 */
+function newCode() {
+  var cfg = rows_('설정');
+  for (var i = 0; i < cfg.values.length; i++) {
+    if (cfg.values[i][0] === '접속코드') { cfg.sheet.getRange(i + 2, 2).setValue(randomCode_()); return; }
+  }
+  cfg.sheet.appendRow(['접속코드', randomCode_()]);
 }
 
 function sheet_(ss, name, header) {
@@ -98,9 +109,12 @@ function login_(req) {
   var found = null;
   m.values.forEach(function (r) { if (r[0] === name) found = r; });
   var h = hash_('pin:' + name + ':' + pin);
+  // 접속코드가 새어도 아무나 가입하지 못하게, 첫 관리자 이후에는 '구성원' 탭에 이름이 있어야 함
+  if (!found && m.values.length) throw new Error('등록되지 않은 이름임. 관리자에게 이름 등록을 요청해야 함');
+  if ((!found || found[1] === '') && pin.length < 6) throw new Error('새 PIN은 숫자 6~8자리로 정해야 함');
   if (!found) {
-    m.sheet.appendRow([name, h, m.values.length === 0 ? 'Y' : '', new Date().toISOString()]);
-  } else if (found[1] === '') { // 시트에서 PIN해시를 지우면 다음 로그인 때 새 PIN 등록
+    m.sheet.appendRow([name, h, 'Y', new Date().toISOString()]);
+  } else if (found[1] === '') { // '구성원' 탭에 이름만 적거나 PIN해시를 지우면 다음 로그인 때 PIN 등록
     m.values.forEach(function (r, i) { if (r[0] === name) m.sheet.getRange(i + 2, 2).setValue(h); });
   } else if (found[1] !== h) {
     cache.put(failKey, String(fails + 1), 600);

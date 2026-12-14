@@ -17,7 +17,7 @@
     <label>이름<input name="name" autocomplete="off" placeholder="예) 임경규" required maxlength="20"></label>
     <label>개인 PIN (숫자 4~8자리)<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required pattern="\d{4,8}"></label>
     <button class="primary">들어가기</button>
-    <p class="hint">처음 들어오면 입력한 PIN이 본인 PIN으로 등록됨.</p>
+    <p class="hint">처음 들어올 때는 관리자가 이름을 먼저 등록해야 함. 처음 입력한 PIN(6~8자리)이 본인 PIN이 됨.</p>
     <p class="error" id="loginError" role="alert"></p>
   </form>
 </div>
@@ -27,6 +27,8 @@
     <a class="brand" href="#home">연구노트</a>
     <nav id="nav">
       <a href="#home">홈</a>
+      <a href="#projects">과제</a>
+      <a href="#people">사람</a>
       <a href="#status">연구 현황</a>
       <a href="#weekly">주간 기록</a>
       <a href="#meeting">랩미팅</a>
@@ -43,6 +45,7 @@
 <div id="print"></div>
 <script src="config.js"></script>
 <script src="holidays.js"></script>
+<script src="quick.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
